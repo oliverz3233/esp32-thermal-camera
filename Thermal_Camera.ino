@@ -9,7 +9,7 @@
 #include "MLX90640_I2C_Driver.h"
 #include "map2colour.h"
 
-#define ENABLE_TIMING 0   // 1 = time 10 frames and stop, 0 = normal use
+#define ENABLE_TIMING 1   // 1 = time 10 frames and stop, 0 = normal use
 #include "timing.h"       // must come after ENABLE_TIMING
 
 // ---------------- Pins ----------------
@@ -23,7 +23,7 @@
 // ---------------- Sensor ----------------
 const uint8_t MLX_ADDR = 0x33;
 const uint32_t I2C_CLOCK_HZ = 800000;
-const uint8_t REFRESH_RATE_CODE = 0x04;   // 8 Hz subpages
+const uint8_t REFRESH_RATE_CODE = 0x06;   // 8 Hz subpages
 const float EMISSIVITY = 0.95f;
 const uint8_t TA_SHIFT = 8;
 const uint8_t SENSOR_W = 32;
@@ -59,6 +59,12 @@ static uint16_t frameBuf[834] = {0};
 static float tempValues[SENSOR_W * SENSOR_H] = {0.0f};
 uint16_t *strips[NUM_STRIPS];
 uint16_t palette[PALETTE_SIZE];
+
+// ----------------- FreeRTOS ---------------
+TaskHandle_t SensorTaskHandle = NULL;
+TaskHandle_t DisplayTaskHandle = NULL;
+
+QueueHandle_t frameQueue = NULL;
 
 // ---------------- Setup helpers ----------------
 void testColors() {
@@ -132,14 +138,14 @@ bool getNewFrame() {
 }
 
 // ---------------- Display ----------------
-void display() {
+void display(const float *displayTemps) {
   {
     TIME_SCOPE(map);
     const float scale = (PALETTE_SIZE - 1) / (T_MAX - T_MIN);
     for (int y = 0; y < DISPLAY_H; y++) {
       uint16_t *row = &strips[y / STRIP_H][(y % STRIP_H) * DISPLAY_W];
       for (int x = 0; x < DISPLAY_W; x++) {
-        float t = tempValues[(y / RATIO) * SENSOR_W + (x / RATIO)];  // interpolate here later
+        float t = displayTemps[(y / RATIO) * SENSOR_W + (x / RATIO)];  // interpolate here later
         row[x] = palette[constrain((int)((t - T_MIN) * scale), 0, PALETTE_SIZE - 1)];
       }
     }
@@ -153,6 +159,27 @@ void display() {
       tft.writePixels(strips[s], DISPLAY_W * STRIP_H);
     }
     tft.endWrite();
+  }
+}
+
+// ---------------- FreeRTOS Tasks ----------------
+void sensorTask(void *params) {
+  for(;;) {
+    if(getNewFrame()) {
+      xQueueOverwrite(frameQueue, tempValues);
+      timingSensorFrameDone();
+    }
+    vTaskDelay(1);
+  }
+}
+
+void displayTask(void *params) {
+  static float displayTemps[SENSOR_W * SENSOR_H];
+  for(;;) {
+    if(xQueueReceive(frameQueue, displayTemps, portMAX_DELAY) == pdTRUE) {
+      display(displayTemps);
+      timingDisplayFrameDone();
+    }
   }
 }
 
@@ -196,14 +223,17 @@ void setup() {
   allocateStrips();
 
   testColors();
+
+  // Start the tasks last, once all the hardware and buffers are ready
+  frameQueue = xQueueCreate(1, sizeof(tempValues));
+  if (frameQueue == NULL) {
+    Serial.println("ERR: queue create failed");
+    while (true) delay(1000);
+  }
+  xTaskCreatePinnedToCore(displayTask, "DisplayTask", 8192, NULL, 1, &DisplayTaskHandle, 0);
+  xTaskCreatePinnedToCore(sensorTask, "SensorTask", 8192, NULL, 2, &SensorTaskHandle, 1);
 }
 
 void loop() {
-  bool ok;
-  {
-    TIME_SCOPE(pair);
-    ok = getNewFrame();
-    if (ok) display();
-  }
-  if (ok) timingFrameDone();
+  vTaskDelete(nullptr);
 }
