@@ -9,7 +9,7 @@
 #include "MLX90640_I2C_Driver.h"
 #include "map2colour.h"
 
-#define ENABLE_TIMING 1   // 1 = time 10 frames and stop, 0 = normal use
+#define ENABLE_TIMING 0   // 1 = time 10 frames and stop, 0 = normal use
 #include "timing.h"       // must come after ENABLE_TIMING
 
 // ---------------- Pins ----------------
@@ -38,13 +38,13 @@ const int NUM_STRIPS = DISPLAY_H / STRIP_H;
 const int PALETTE_SIZE = 1024;
 
 uint32_t colours[] = {
-  0x00000080,  // Dark blue
-  0x0000FFFF,  // Cyan
-  0x0000FF00,  // Green
-  0x00FFFF00,  // Yellow
-  0x00FF8000,  // Orange
-  0x00FF0000,  // Red
-  0x00FFFFFF   // White
+  0x00000000,  // 15 °C  Black
+  0x0020008C,  // 20 °C  Indigo
+  0x008B009C,  // 23 °C  Purple
+  0x00D9304E,  // 26 °C  Red
+  0x00F57600,  // 30 °C  Orange
+  0x00FFD200,  // 35 °C  Yellow
+  0x00FFFFFF   // 40 °C  White
 };
 float tempArray[] = { 15.0f, 20.0f, 23.0f, 26.0f, 30.0f, 35.0f, 40.0f };
 const float T_MIN = 15.0f;   // keep equal to first and last tempArray values
@@ -213,6 +213,7 @@ void setup() {
   MLX90640_SetRefreshRate(MLX_ADDR, REFRESH_RATE_CODE);
 
   tft.init(240, 320);
+  tft.invertDisplay(false);
   tft.setSPISpeed(40000000);
   tft.setRotation(1);
 
