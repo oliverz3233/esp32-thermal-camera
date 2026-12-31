@@ -141,12 +141,28 @@ bool getNewFrame() {
 void display(const float *displayTemps) {
   {
     TIME_SCOPE(map);
+    const int STEP = 2 * RATIO;                        // weight units per sensor pixel
     const float scale = (PALETTE_SIZE - 1) / (T_MAX - T_MIN);
+
+    static int16_t idx[SENSOR_W * SENSOR_H];           // temperatures as palette indices
+    for (int i = 0; i < SENSOR_W * SENSOR_H; i++)
+      idx[i] = constrain((int)((displayTemps[i] - T_MIN) * scale), 0, PALETTE_SIZE - 1);
+      
     for (int y = 0; y < DISPLAY_H; y++) {
+      int py = constrain(2 * y - (RATIO - 1), 0, (SENSOR_H - 1) * STEP);
+      int y0 = py / STEP, wy = py % STEP;
+      int y1 = y0 + (y0 < SENSOR_H - 1);
+
+      int32_t blended[SENSOR_W];                       // blend vertically once per line
+      for (int j = 0; j < SENSOR_W; j++)
+        blended[j] = idx[y0 * SENSOR_W + j] * (STEP - wy) + idx[y1 * SENSOR_W + j] * wy;
+
       uint16_t *row = &strips[y / STRIP_H][(y % STRIP_H) * DISPLAY_W];
       for (int x = 0; x < DISPLAY_W; x++) {
-        float t = displayTemps[(y / RATIO) * SENSOR_W + (x / RATIO)];  // interpolate here later
-        row[x] = palette[constrain((int)((t - T_MIN) * scale), 0, PALETTE_SIZE - 1)];
+        int px = constrain(2 * x - (RATIO - 1), 0, (SENSOR_W - 1) * STEP);
+        int x0 = px / STEP, wx = px % STEP;
+        int x1 = x0 + (x0 < SENSOR_W - 1);
+        row[x] = palette[(blended[x0] * (STEP - wx) + blended[x1] * wx) / (STEP * STEP)];
       }
     }
   }
